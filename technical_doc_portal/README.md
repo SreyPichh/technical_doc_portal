@@ -187,6 +187,10 @@ For demos and feedback only. `render.yaml` at the repository root describes the 
   minute); 512 MB of memory, so server-side PDF export of authored documents is off
   (`CHROME_EXECUTABLE_PATH=off`) and large scanned-PDF OCR jobs may fail; a free Supabase project pauses after
   a week without activity. E-mail stays off until `RESEND_API_KEY` and `EMAIL_FROM` are added.
+- **Keep-alive:** the GitHub Actions workflow `.github/workflows/keepalive.yml` (repository root) calls
+  `/api/health` every 10 minutes. That endpoint runs a small database query, so neither Render nor Supabase
+  goes idle. A failed run (e-mailed by GitHub) means the portal or its database is down. Disable the workflow
+  under **Actions** if the test server is no longer needed.
 
 ### Production checklist
 - [ ] HTTPS, `COOKIE_SECURE=true`, correct `APP_URL` and `TZ`

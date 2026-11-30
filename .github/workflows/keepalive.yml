@@ -1,0 +1,24 @@
+# Keep-alive for the free test server (Render + Supabase).
+# Every 10 minutes it calls /api/health, which wakes the Render service and runs a small database
+# query, so the free Supabase project never reaches a week without activity (when it pauses).
+# A failed run means the portal or its database is down; GitHub e-mails the repository owner.
+name: Keep test server awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the health check
+        run: |
+          # The first call after Render has slept can take about a minute, so allow time and retry.
+          curl --fail --silent --show-error --max-time 120 \
+               --retry 3 --retry-delay 20 --retry-all-errors \
+               https://nsk-tech-portal.onrender.com/api/health
