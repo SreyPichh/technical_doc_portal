@@ -14,6 +14,7 @@ export type ActivityAction =
   | "document.archived"
   | "document.withdrawn"
   | "document.reinstated"
+  | "document.deleted"
   | "revision.uploaded"
   | "revision.updated"
   | "revision.published"

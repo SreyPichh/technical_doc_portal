@@ -58,6 +58,7 @@ export default async function AdminDocumentPage({ params, searchParams }: PagePr
     upload: can(user.role, "documents.upload"),
     publish: can(user.role, "documents.publish"),
     archive: can(user.role, "documents.archive"),
+    delete: can(user.role, "documents.delete"),
     restore: can(user.role, "revisions.restore"),
     correct: can(user.role, "revisions.correct"),
     author: can(user.role, "documents.author"),
@@ -100,6 +101,7 @@ export default async function AdminDocumentPage({ params, searchParams }: PagePr
               hasCurrent={Boolean(current)}
               canPublish={perms.publish}
               canArchive={perms.archive}
+              canDelete={perms.delete}
             />
             {perms.upload && doc.kind === "uploaded_pdf" && (
               <Button asChild>

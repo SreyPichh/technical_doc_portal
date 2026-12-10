@@ -74,6 +74,7 @@ export default async function AdminDocuments({ searchParams }: PageProps<"/admin
             edit: can(user.role, "documents.edit_metadata"),
             upload: can(user.role, "documents.upload"),
             archive: can(user.role, "documents.archive"),
+            delete: can(user.role, "documents.delete"),
           }}
         />
       )}

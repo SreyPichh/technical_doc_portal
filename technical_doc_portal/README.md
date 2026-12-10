@@ -52,9 +52,10 @@ Browser ──► Next.js 16 (App Router, React 19, TypeScript, Tailwind CSS 4)
 ### Revision integrity (enforced in the database)
 `drizzle/0001_revision_integrity.sql` adds triggers so that **no code path** can overwrite an official revision:
 - once a revision is published, its file, checksum, revision number, dates and uploader are immutable;
-- a revision that was ever published cannot be deleted;
+- a revision that was ever published cannot be deleted, except when a super administrator permanently
+  deletes its whole document (`drizzle/0004_document_purge.sql`, see *Delete permanently* below);
 - `documents.current_revision_id` must point to a *published* revision of the *same* document;
-- `activity_logs` is append-only;
+- `activity_logs` is append-only (a permanent deletion only clears the entries' link to the deleted document);
 - at most one published revision per document (unique partial index).
 
 Super administrators can fix a mistyped revision number/date of a published record through the
@@ -272,6 +273,12 @@ download, compare with current. **Restore** creates a *new draft* from a copy of
 
 **Lifecycle** — *Unpublish* (hide; republish later without a label), *Archive* (hide, keep), *Withdraw* (official
 withdrawal with reason; dealers see a withdrawal notice in Latest Updates), *Reinstate*.
+
+**Delete permanently** (super administrators only) — for test uploads and documents created by mistake. Offered on
+the document page and in the document list for documents dealers cannot see (draft, archived or withdrawn; archive a
+published document first). The administrator types the document number to confirm. It removes the document, every
+revision and its PDF files, its entries in Latest Updates and dealers' views, downloads and saved lists. Dealers are
+not notified. It cannot be undone; the activity log keeps who deleted what, and when.
 
 **Metadata** can be edited at any time (title, number, category, products, type, language, source, description,
 dealer access). It never changes the PDF and never creates a NEW/UPDATED label.

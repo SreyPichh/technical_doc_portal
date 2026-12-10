@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Archive, Ban, Eye, FileStack, History, MoreHorizontal, Pencil } from "lucide-react";
+import { Archive, Ban, Eye, FileStack, History, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { DocumentListItem } from "@/server/services/documents";
 import { changeStatusAction } from "@/server/actions/documents";
@@ -14,6 +14,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/input";
 import { fmtDate } from "@/lib/utils";
+import { DeleteDocumentDialog } from "./delete-document";
 
 export function AdminDocumentTable({
   items,
@@ -23,9 +24,10 @@ export function AdminDocumentTable({
   items: DocumentListItem[];
   /** Dealer views per document id (all revisions). */
   views?: Record<string, { views: number; viewers: number }>;
-  perms: { edit: boolean; upload: boolean; archive: boolean };
+  perms: { edit: boolean; upload: boolean; archive: boolean; delete?: boolean };
 }) {
   const [dialog, setDialog] = useState<{ doc: DocumentListItem; action: "archive" | "withdraw" } | null>(null);
+  const [deleting, setDeleting] = useState<DocumentListItem | null>(null);
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface">
       <Table>
@@ -120,6 +122,14 @@ export function AdminDocumentTable({
                         </DropdownItem>
                       </>
                     )}
+                    {perms.delete && d.status !== "published" && (
+                      <>
+                        <DropdownSeparator />
+                        <DropdownItem danger onSelect={() => setDeleting(d)}>
+                          <Trash2 /> Delete permanently
+                        </DropdownItem>
+                      </>
+                    )}
                   </DropdownContent>
                 </Dropdown>
               </TD>
@@ -128,6 +138,7 @@ export function AdminDocumentTable({
         </tbody>
       </Table>
       {dialog && <StatusDialog {...dialog} onClose={() => setDialog(null)} />}
+      {deleting && <DeleteDocumentDialog doc={deleting} onClose={() => setDeleting(null)} />}
     </div>
   );
 }

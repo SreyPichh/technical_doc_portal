@@ -9,6 +9,7 @@ import {
   changeDocumentStatus,
   correctPublishedRevision,
   createDocumentFromUpload,
+  deleteDocumentPermanently,
   fromNewChoiceFields,
   publishRevision,
   rejectRevision,
@@ -276,6 +277,19 @@ export async function changeStatusAction(
     revalidatePath("/portal", "layout");
     const done = { unpublish: "unpublished", republish: "republished", archive: "archived", withdraw: "withdrawn", reinstate: "reinstated" }[action];
     return { ok: true, message: `Document ${done}.` };
+  } catch (e) {
+    return toState(e);
+  }
+}
+
+/** Permanent deletion (super administrators): only for documents dealers cannot see; no notification. */
+export async function deleteDocumentAction(documentId: string, confirmNumber: string): Promise<ActionState> {
+  try {
+    const user = await assertPermission("documents.delete");
+    await deleteDocumentPermanently(uuid.parse(documentId), String(confirmNumber ?? ""), user);
+    revalidatePath("/admin", "layout");
+    revalidatePath("/portal", "layout");
+    return { ok: true, message: "Document permanently deleted." };
   } catch (e) {
     return toState(e);
   }

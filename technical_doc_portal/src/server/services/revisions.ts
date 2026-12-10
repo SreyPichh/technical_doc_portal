@@ -760,3 +760,62 @@ export async function revisionsForDocuments(documentIds: string[]) {
     .where(inArray(r.documentId, documentIds))
     .orderBy(desc(r.sequence));
 }
+
+/* ------------------------------------------------------------------ */
+/* Permanent deletion                                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Permanently deletes a document that dealers cannot see (draft, archived or withdrawn): every
+ * revision and its file, embedded images, publication events (so it leaves Latest Updates), and
+ * dealer views, downloads and saved entries. Dealers are not notified. Activity-log entries are kept
+ * (they lose only their link to the document) and the deletion itself is logged.
+ *
+ * The integrity triggers (drizzle/0001, 0004) refuse to delete published revisions or touch the
+ * activity log unless app.document_purge is set for the transaction, which happens only here.
+ * `confirmNumber` must repeat the document number, as typed by the administrator.
+ */
+export async function deleteDocumentPermanently(documentId: string, confirmNumber: string, user: SessionUser) {
+  const fileKeys = await db.transaction(async (tx) => {
+    const [doc] = await tx.select().from(d).where(eq(d.id, documentId)).for("update");
+    if (!doc) throw new ServiceError("Document not found. It may already have been deleted.");
+    if (doc.status === "published")
+      throw new ServiceError("Dealers can still see this document. Archive or unpublish it first, then delete it.");
+    if (confirmNumber.trim().toLowerCase() !== doc.documentNumber.trim().toLowerCase())
+      throw new ServiceError(`Type the document number “${doc.documentNumber}” exactly to confirm.`);
+
+    const revisions = await tx.select({ fileKey: r.fileKey }).from(r).where(eq(r.documentId, doc.id));
+    const assets = await tx
+      .select({ fileKey: schema.assets.fileKey })
+      .from(schema.assets)
+      .where(eq(schema.assets.documentId, doc.id));
+    const keys = [...revisions.map((x) => x.fileKey), ...assets.map((x) => x.fileKey)].filter((k): k is string => Boolean(k));
+
+    await tx.execute(sql`select set_config('app.document_purge', 'on', true)`);
+    await tx.update(d).set({ currentRevisionId: null }).where(eq(d.id, doc.id));
+    await tx.delete(schema.notifications).where(eq(schema.notifications.documentId, doc.id));
+    await tx.delete(r).where(eq(r.documentId, doc.id)); // views and downloads of each revision cascade
+    if (keys.length) await tx.delete(schema.uploads).where(inArray(schema.uploads.fileKey, keys));
+    await tx.delete(d).where(eq(d.id, doc.id)); // regions, assets, views, saved entries cascade
+    await tx.execute(sql`select set_config('app.document_purge', 'off', true)`);
+
+    await logActivity(
+      {
+        userId: user.id,
+        action: "document.deleted",
+        entityType: "document",
+        entityId: doc.id,
+        description: `Permanently deleted ${doc.documentNumber} “${doc.title}” (${revisions.length} revision${revisions.length === 1 ? "" : "s"}, was ${doc.status})`,
+        metadata: { documentNumber: doc.documentNumber, title: doc.title, status: doc.status, revisions: revisions.length },
+      },
+      tx,
+    );
+    return keys;
+  });
+
+  // Files go only after the database change has committed. A file that fails to delete is merely
+  // orphaned in private storage: nothing links to it any more.
+  for (const key of fileKeys) {
+    await storage.delete(key).catch((e) => console.error("[delete-document] could not remove file", key, e));
+  }
+}

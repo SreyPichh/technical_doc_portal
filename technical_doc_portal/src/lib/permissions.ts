@@ -13,6 +13,7 @@ export const PERMISSIONS = [
   "documents.author", // create/edit rich-text documents
   "documents.publish", // approve & publish revisions, unpublish
   "documents.archive", // archive / withdraw / reinstate
+  "documents.delete", // permanently delete a document that is not published (files and history)
   "revisions.restore",
   "revisions.correct", // controlled correction of published revision metadata
   "categories.manage",
@@ -52,7 +53,7 @@ const ADMIN_CORE: Permission[] = [
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
-  super_admin: [...ADMIN_CORE, "revisions.correct", "admins.manage"],
+  super_admin: [...ADMIN_CORE, "revisions.correct", "documents.delete", "admins.manage"],
   admin: ADMIN_CORE,
   // Future roles — defined now so they can be enabled without code changes elsewhere.
   technical_reviewer: ["portal.view", "admin.access", "documents.view_all", "documents.publish", "activity.view"],
