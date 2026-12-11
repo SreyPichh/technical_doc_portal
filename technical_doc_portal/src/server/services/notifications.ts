@@ -46,6 +46,20 @@ export async function recordPublicationEvent(
   return n.id;
 }
 
+/** Reserved test/documentation domains (RFC 2606 / RFC 6761) that can never receive e-mail. */
+const UNDELIVERABLE_TLDS = new Set(["test", "example", "invalid", "localhost", "local"]);
+const UNDELIVERABLE_DOMAINS = new Set(["example.com", "example.net", "example.org"]);
+
+export function isDeliverableAddress(email: string) {
+  const at = email.lastIndexOf("@");
+  if (at < 1) return false;
+  const domain = email.slice(at + 1).trim().toLowerCase().replace(/\.$/, "");
+  if (!domain.includes(".")) return false;
+  const tld = domain.slice(domain.lastIndexOf(".") + 1);
+  if (UNDELIVERABLE_TLDS.has(tld)) return false;
+  return ![...UNDELIVERABLE_DOMAINS].some((d) => domain === d || domain.endsWith(`.${d}`));
+}
+
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
@@ -86,7 +100,7 @@ export async function sendNotificationEmails(notificationId: string, actorId: st
     n.doc.visibility === "all_dealers"
       ? undefined
       : sql`${schema.users.regionId} in (select region_id from ${schema.documentRegions} where document_id = ${n.doc.id})`;
-  const recipients = await db
+  const candidates = await db
     .select({ email: schema.users.email, name: schema.users.fullName })
     .from(schema.users)
     .where(
@@ -97,7 +111,22 @@ export async function sendNotificationEmails(notificationId: string, actorId: st
         regionFilter,
       ),
     );
-  if (!recipients.length) return setStatus("sent", { emailRecipients: 0 });
+  // Test and placeholder accounts (e.g. dealer@sample-dealer.test) cannot receive mail, and Resend
+  // rejects a whole batch when any address in it is invalid, so leave them out.
+  const recipients = candidates.filter((r) => isDeliverableAddress(r.email));
+  const skipped = candidates.length - recipients.length;
+  const skippedNote = skipped ? `; skipped ${skipped} test address(es)` : "";
+  if (!recipients.length) {
+    await setStatus("sent", { emailRecipients: 0 });
+    if (skipped)
+      await logActivity({
+        userId: actorId,
+        action: "notification.email",
+        documentId: n.doc.id,
+        description: `E-mail notification for ${n.doc.documentNumber}: no deliverable recipients${skippedNote}`,
+      });
+    return;
+  }
   await setStatus("pending");
 
   const link = `${env.APP_URL.replace(/\/$/, "")}/portal/documents/${n.doc.id}`;
@@ -153,7 +182,7 @@ export async function sendNotificationEmails(notificationId: string, actorId: st
     action: "notification.email",
     documentId: n.doc.id,
     description: error
-      ? `E-mail notification for ${n.doc.documentNumber}: ${sent}/${recipients.length} sent (${error})`
-      : `E-mail notification for ${n.doc.documentNumber} sent to ${sent} dealer(s)`,
+      ? `E-mail notification for ${n.doc.documentNumber}: ${sent}/${recipients.length} sent (${error})${skippedNote}`
+      : `E-mail notification for ${n.doc.documentNumber} sent to ${sent} dealer(s)${skippedNote}`,
   });
 }
