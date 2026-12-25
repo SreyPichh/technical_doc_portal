@@ -5,6 +5,9 @@
 # is ample for Supabase. To also keep Render from sleeping (a ~1 minute first load), point a free
 # uptime monitor such as cron-job.org or UptimeRobot at the same URL every 10 minutes.
 # A failed run means the portal or its database is down; GitHub e-mails the repository owner.
+# Render's free plan sometimes refuses to wake a sleeping service (HTTP 429 with the header
+# x-render-routing: hibernate-rate-limited). That is a hosting limit, not an outage, so it is
+# reported as a warning on the run instead of a failure, and no e-mail is sent.
 name: Keep test server awake
 
 on:
@@ -18,14 +21,29 @@ permissions:
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Call the health check
         run: |
           # The first call after Render has slept can take about a minute, so allow time and retry.
-          curl --fail --silent --show-error --max-time 120 \
-               --retry 3 --retry-delay 20 --retry-all-errors \
-               https://nsk-tech-portal.onrender.com/api/health
+          url=https://nsk-tech-portal.onrender.com/api/health
+          headers=$(mktemp)
+          for attempt in 1 2 3 4; do
+            status=$(curl --silent --show-error --output /dev/null --dump-header "$headers" \
+                          --write-out '%{http_code}' --max-time 120 "$url" || true)
+            if [ "$status" = "200" ]; then
+              echo "Healthy (attempt $attempt)."
+              exit 0
+            fi
+            echo "Attempt $attempt: HTTP $status"
+            if [ "$attempt" -lt 4 ]; then sleep 20; fi
+          done
+          if [ "$status" = "429" ] && grep -qi '^x-render-routing:.*rate-limited' "$headers"; then
+            echo "::warning title=Render free plan::Render refused to wake the sleeping service (HTTP 429, hibernate-rate-limited). Not an outage; the next run will try again."
+            exit 0
+          fi
+          echo "::error title=Health check failed::$url answered HTTP $status after 4 attempts."
+          exit 1
 
       # GitHub switches off scheduled workflows in a public repository after 60 days without commits,
       # which would silently stop this ping and let Supabase pause. Re-enabling the workflow through
