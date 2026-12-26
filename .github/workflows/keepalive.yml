@@ -1,13 +1,15 @@
-# Keep-alive for the free test server (Render + Supabase).
-# It calls /api/health, which wakes the Render service and runs a small database query, so the free
-# Supabase project never reaches a week without activity (when it pauses).
-# GitHub treats the 10-minute schedule as best effort and in practice runs it a few times a day, which
-# is ample for Supabase. To also keep Render from sleeping (a ~1 minute first load), point a free
-# uptime monitor such as cron-job.org or UptimeRobot at the same URL every 10 minutes.
-# A failed run means the portal or its database is down; GitHub e-mails the repository owner.
-# Render's free plan sometimes refuses to wake a sleeping service (HTTP 429 with the header
-# x-render-routing: hibernate-rate-limited). That is a hosting limit, not an outage, so it is
-# reported as a warning on the run instead of a failure, and no e-mail is sent.
+# Keep-alive for the free test server (Render + Supabase). The check itself is .github/scripts/keepalive.sh.
+#
+# Each run calls /api/health, which wakes Render and runs a small database query, so the free Supabase
+# project never reaches a week without activity (when it pauses). GitHub treats the 10-minute schedule as
+# best effort and in practice runs it a few times a day, which is ample for Supabase.
+#
+# Render's free plan sometimes refuses to wake the sleeping service (HTTP 429), at times for days. Then:
+#   - with the secret KEEPALIVE_DATABASE_URL set, the run pings Supabase directly instead (see README);
+#   - without it, the run warns, and fails once no run has reached the database for 3 days, so GitHub
+#     e-mails well before the 7-day pause. Every run that reached the database leaves a small artifact
+#     (keepalive-db-active); the newest one is how later runs know when that was.
+# A failed run therefore always means something needs a look: its summary says what.
 name: Keep test server awake
 
 on:
@@ -16,34 +18,39 @@ on:
   workflow_dispatch:
 
 permissions:
-  actions: write # only to re-enable this workflow (see the last step)
+  actions: write # read the activity artifacts, and re-enable this workflow (see the last step)
+  contents: read # check out the script
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
 
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Call the health check
-        run: |
-          # The first call after Render has slept can take about a minute, so allow time and retry.
-          url=https://nsk-tech-portal.onrender.com/api/health
-          headers=$(mktemp)
-          for attempt in 1 2 3 4; do
-            status=$(curl --silent --show-error --output /dev/null --dump-header "$headers" \
-                          --write-out '%{http_code}' --max-time 120 "$url" || true)
-            if [ "$status" = "200" ]; then
-              echo "Healthy (attempt $attempt)."
-              exit 0
-            fi
-            echo "Attempt $attempt: HTTP $status"
-            if [ "$attempt" -lt 4 ]; then sleep 20; fi
-          done
-          if [ "$status" = "429" ] && grep -qi '^x-render-routing:.*rate-limited' "$headers"; then
-            echo "::warning title=Render free plan::Render refused to wake the sleeping service (HTTP 429, hibernate-rate-limited). Not an outage; the next run will try again."
-            exit 0
-          fi
-          echo "::error title=Health check failed::$url answered HTTP $status after 4 attempts."
-          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check the portal and its database
+        id: check
+        env:
+          HEALTH_URL: https://nsk-tech-portal.onrender.com/api/health
+          DATABASE_URL: ${{ secrets.KEEPALIVE_DATABASE_URL }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/keepalive.sh
+
+      - name: Record that the database was reached
+        if: always() && steps.check.outputs.db_active == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: keepalive-db-active
+          path: ${{ runner.temp }}/keepalive-db-active.txt
+          retention-days: 14
+          if-no-files-found: error
 
       # GitHub switches off scheduled workflows in a public repository after 60 days without commits,
       # which would silently stop this ping and let Supabase pause. Re-enabling the workflow through

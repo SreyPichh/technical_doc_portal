@@ -188,14 +188,29 @@ For demos and feedback only. `render.yaml` at the repository root describes the 
   minute); 512 MB of memory, so server-side PDF export of authored documents is off
   (`CHROME_EXECUTABLE_PATH=off`) and large scanned-PDF OCR jobs may fail; a free Supabase project pauses after
   a week without activity. E-mail stays off until `RESEND_API_KEY` and `EMAIL_FROM` are added.
-- **Keep-alive:** the GitHub Actions workflow `.github/workflows/keepalive.yml` (repository root) calls
-  `/api/health`. That endpoint runs a small database query, so Supabase never reaches its week of inactivity.
-  GitHub runs the 10-minute schedule only a few times a day in practice, which is enough for Supabase but lets
-  Render sleep in between (the first visit then takes about a minute). To keep Render awake as well, add a
-  free monitor (cron-job.org or UptimeRobot) that requests `/api/health` every 10 minutes. The workflow also
-  re-enables itself on each run, because GitHub disables scheduled workflows in a public repository after 60
-  days without commits. A failed run (e-mailed by GitHub) means the portal or its database is down. Disable
-  the workflow under **Actions** if the test server is no longer needed.
+- **Keep-alive:** the GitHub Actions workflow `.github/workflows/keepalive.yml` (repository root; the check is
+  `.github/scripts/keepalive.sh`) calls `/api/health`. That endpoint runs a small database query, so Supabase
+  never reaches its week of inactivity. GitHub runs the 10-minute schedule only a few times a day in practice,
+  which is enough for Supabase but lets Render sleep in between (the first visit then takes about a minute).
+  The workflow also re-enables itself on each run, because GitHub disables scheduled workflows in a public
+  repository after 60 days without commits. Disable it under **Actions** if the test server is no longer needed.
+  - **Render's wake-up limit:** the free plan sometimes refuses to wake the sleeping service (HTTP 429), at
+    times for days. The run then ends with a warning, not a failure. Each run that reached the database leaves
+    a small `keepalive-db-active` artifact; once none is newer than 3 days, runs fail (and GitHub e-mails),
+    which leaves 4 days to act before Supabase pauses: open the portal or re-run the workflow.
+  - **Optional, recommended — direct database ping:** with the repository secret `KEEPALIVE_DATABASE_URL`, a run
+    that Render refuses runs `select 1` on Supabase directly, so the database stays active regardless. Use a
+    login role with no access to any table: in Supabase → SQL Editor run
+    `create role keepalive login password '<long random password>';`, then take the "Session pooler"
+    connection string (as for `DATABASE_URL`), change the user to `keepalive.<project-ref>` and the password
+    to the new one, and save it under GitHub → Settings → Secrets and variables → Actions (or
+    `gh secret set KEEPALIVE_DATABASE_URL`).
+  - **A failed run** means something needs a look; the run's summary says what: the portal is down, the
+    portal cannot reach its database (check `DATABASE_URL` on Render), Supabase does not answer (paused
+    project or outage), or the database has not been reached for 3 days.
+  - **To also keep Render awake**, add a free monitor (cron-job.org or UptimeRobot) that requests
+    `/api/health` every 10 minutes. Note that this keeps the service running all month, which uses most of the
+    free plan's 750 instance hours.
 
 ### Production checklist
 - [ ] HTTPS, `COOKIE_SECURE=true`, correct `APP_URL` and `TZ`
